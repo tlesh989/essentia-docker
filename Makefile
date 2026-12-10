@@ -12,7 +12,7 @@ latest:
 	docker build --pull -f Dockerfile.ubuntu20.04-v2.1_beta5 . -t ghcr.io/mtg/essentia:latest
 
 nightly:
-	docker build --pull -f nightly/Dockerfile.ubuntu22.04-nightly . -t ghcr.io/mtg/essentia:nightly
+	docker build --pull -f nightly/Dockerfile.ubuntu26.04-nightly --build-arg ESSENTIA_REF=$$(git ls-remote https://github.com/MTG/essentia.git refs/heads/master | cut -f1) . -t ghcr.io/mtg/essentia:nightly
 
 push:
 	docker push ghcr.io/mtg/essentia:ubuntu20.04-v2.1_beta5

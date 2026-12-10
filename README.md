@@ -12,9 +12,9 @@ at `mtgupf/essentia` and `mtgupf/essentia-nightly`. Images on Docker Hub are no 
 ### Git Nightly
 For a more up-to-date version of essentia we provide the `nightly` tag of the `ghcr.io/mtg/essentia` image. This is updated periodically
 based on the most recent commit on the `master` branch of essentia.
-This tag is based on Ubuntu 22.04 LTS:
+This tag is based on Ubuntu 26.04 LTS:
 
-  *  `latest` ([Dockerfile.ubuntu22.04-nightly](https://github.com/MTG/essentia-docker/blob/master/nightly/Dockerfile.ubuntu22.04-nightly))
+  *  `latest` ([Dockerfile.ubuntu26.04-nightly](https://github.com/MTG/essentia-docker/blob/master/nightly/Dockerfile.ubuntu26.04-nightly))
 
 ### Latest Essentia release (v2.1_beta5, August 2019)
 
