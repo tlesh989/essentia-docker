@@ -2,6 +2,9 @@
 # (currently 21.04)
 build: ubuntu20.04-v2.1_beta5 bullseye-v2.1_beta5 latest nightly
 
+# Essentia ref for the nightly image. Override with `make nightly ESSENTIA_REF=<sha>` to skip the lookup.
+ESSENTIA_REF ?= $(shell git ls-remote https://github.com/MTG/essentia.git refs/heads/master | cut -f1)
+
 ubuntu%:
 	docker build --pull  -f Dockerfile.$@ . -t ghcr.io/mtg/essentia:$@
 
@@ -12,7 +15,8 @@ latest:
 	docker build --pull -f Dockerfile.ubuntu20.04-v2.1_beta5 . -t ghcr.io/mtg/essentia:latest
 
 nightly:
-	docker build --pull -f nightly/Dockerfile.ubuntu26.04-nightly --build-arg ESSENTIA_REF=$$(git ls-remote https://github.com/MTG/essentia.git refs/heads/master | cut -f1) . -t ghcr.io/mtg/essentia:nightly
+	@test -n "$(ESSENTIA_REF)" || { echo "ESSENTIA_REF is empty: master lookup failed" >&2; exit 1; }
+	docker build --pull -f nightly/Dockerfile.ubuntu26.04-nightly --build-arg ESSENTIA_REF=$(ESSENTIA_REF) . -t ghcr.io/mtg/essentia:nightly
 
 push:
 	docker push ghcr.io/mtg/essentia:ubuntu20.04-v2.1_beta5
