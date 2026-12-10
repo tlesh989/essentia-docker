@@ -21,9 +21,13 @@ concurrency:
 jobs:
   resolve:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read # check whether this essentia commit is already published
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
       image: ${{ steps.ref.outputs.image }}
+      skip: ${{ steps.published.outputs.skip }}
     steps:
       - id: ref
         env:
@@ -32,12 +36,34 @@ jobs:
         run: |
           ref="${INPUT_REF:-$(git ls-remote https://github.com/MTG/essentia.git refs/heads/master | cut -f1)}"
           [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::essentia ref must be a full commit SHA, got '$ref'"; exit 1; }
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/${OWNER,,}/essentia" >> "$GITHUB_OUTPUT"
-          echo "Building essentia $ref" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "ref=$ref"
+            echo "short=${ref:0:7}"
+            echo "image=ghcr.io/${OWNER,,}/essentia"
+          } >> "$GITHUB_OUTPUT"
+          echo "Essentia $ref" >> "$GITHUB_STEP_SUMMARY"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'schedule'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Scheduled runs skip a commit that is already published; manual runs always build,
+      # since a Dockerfile change here can need a rebuild of the same essentia commit.
+      - id: published
+        if: github.event_name == 'schedule'
+        env:
+          TAG: ${{ steps.ref.outputs.image }}:nightly-${{ steps.ref.outputs.short }}
+        run: |
+          # any inspect failure (missing tag, auth) falls through to a build
+          if docker manifest inspect "$TAG" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$TAG already published, skipping build" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   build:
     needs: resolve
+    if: needs.resolve.outputs.skip != 'true'
     strategy:
       matrix:
         include:
