@@ -12,6 +12,8 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # stay on Ubuntu LTS: skip interim releases like 26.10, still propose the next LTS (28.04)
+      # stay on Ubuntu LTS (even year, .04): skip interim releases, still propose the next LTS (28.04)
       - dependency-name: ubuntu
-        update-types: ["version-update:semver-minor"]
+        update-types: ["version-update:semver-minor"] # 26.10, 28.10, ...
+      - dependency-name: ubuntu
+        versions: ["~> 27.0", "~> 29.0", "~> 31.0"] # odd-year releases (Bundler syntax); extend before 2031
