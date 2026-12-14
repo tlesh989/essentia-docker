@@ -91,8 +91,9 @@ jobs:
       contents: read
       packages: write
     env:
-      # staging tag carries the run id, so merge can never pick up a per-arch image from an earlier run
-      STAGE: ${{ needs.resolve.outputs.image }}:${{ matrix.tag }}-run${{ github.run_id }}-${{ matrix.arch }}
+      # staging tag carries the essentia commit and run id, so merge never mixes in a per-arch image from an
+      # earlier run or from a "re-run all jobs" attempt that resolved a different commit
+      STAGE: ${{ needs.resolve.outputs.image }}:${{ matrix.tag }}-${{ needs.resolve.outputs.short }}-run${{ github.run_id }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +153,7 @@ jobs:
         run: |
           docker buildx imagetools create \
             -t "$IMAGE:$TAG" -t "$IMAGE:$TAG-$SHORT" \
-            "$IMAGE:$TAG-run$RUN-amd64" "$IMAGE:$TAG-run$RUN-arm64"
+            "$IMAGE:$TAG-$SHORT-run$RUN-amd64" "$IMAGE:$TAG-$SHORT-run$RUN-arm64"
           docker buildx imagetools inspect "$IMAGE:$TAG"
 
   # Retention: keep only the current nightly and nightly-tensorflow images (and their nightly*-<sha> tags,
@@ -171,8 +172,9 @@ jobs:
           exclude-tags: nightly,nightly-tensorflow
           keep-n-tagged: 0
           delete-untagged: true
-          # never touch this run's own pushes: the package list can lag behind the merge, and a new
-          # index's platform images would then look like standalone images. Failed-run leftovers go next run.
-          older-than: 1 hour
+          # never touch this run's own pushes: the package list can lag behind the merge, and a new index's
+          # platform images (pushed up to a build timeout earlier) would then look like standalone images.
+          # Failed-run leftovers go on a later run.
+          older-than: 1 day
           validate: true
           dry-run: ${{ inputs.cleanup_dry_run == true }}

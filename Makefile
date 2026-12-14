@@ -11,8 +11,6 @@ nightly-tensorflow:
 	@test -n "$(ESSENTIA_REF)" || { echo "ESSENTIA_REF is empty: master lookup failed" >&2; exit 1; }
 	docker build --pull -f nightly/Dockerfile.ubuntu26.04-nightly-tensorflow --build-arg ESSENTIA_REF=$(ESSENTIA_REF) . -t ghcr.io/mtg/essentia:nightly-tensorflow
 
-push:
-	docker push ghcr.io/mtg/essentia:nightly
-	docker push ghcr.io/mtg/essentia:nightly-tensorflow
+# No push target: local builds are single-arch, and the nightly workflow is the only publisher of the multi-arch tags.
 
-.PHONY: build nightly nightly-tensorflow push
+.PHONY: build nightly nightly-tensorflow

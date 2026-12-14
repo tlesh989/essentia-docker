@@ -26,8 +26,8 @@ Alternatively, use any base docker image with Python available and install our
 
 ### Retention
 
-Each workflow run keeps only the current `nightly` and `nightly-tensorflow` images, plus the `nightly-<sha>` and
-`nightly-tensorflow-<sha>` tags that point at them. Older images are deleted.
+Each workflow run that publishes keeps only the current `nightly` and `nightly-tensorflow` images, plus the `nightly-<sha>` and
+`nightly-tensorflow-<sha>` tags that point at them. Images older than a day are deleted.
 
 
 ## Usage examples
@@ -50,4 +50,5 @@ You can rebuild an image and tag it locally using Make:
     make nightly
     make nightly-tensorflow
     make build # to build both images
-    make push # to push both images
+
+Images are published only by the `nightly` GitHub Actions workflow.
