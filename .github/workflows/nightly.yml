@@ -1,13 +1,17 @@
 name: nightly
 
 # Builds the nightly image from essentia master on native amd64 and arm64 runners,
-# then publishes one multi-arch tag to ghcr.io/<owner>/essentia:nightly.
+# then publishes multi-arch tags ghcr.io/<owner>/essentia:nightly and :nightly-tensorflow.
 on:
   workflow_dispatch:
     inputs:
       essentia_ref:
         description: Essentia commit SHA to build (empty = current master)
         required: false
+      cleanup_dry_run:
+        description: Only log what the retention cleanup would delete
+        type: boolean
+        default: false
   schedule:
     - cron: "0 4 * * 1" # Mondays 04:00 UTC
 
@@ -27,6 +31,7 @@ jobs:
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
       image: ${{ steps.ref.outputs.image }}
+      short: ${{ steps.ref.outputs.short }}
       skip: ${{ steps.published.outputs.skip }}
     steps:
       - id: ref
@@ -53,53 +58,83 @@ jobs:
       - id: published
         if: github.event_name == 'schedule'
         env:
-          TAG: ${{ steps.ref.outputs.image }}:nightly-${{ steps.ref.outputs.short }}
+          IMAGE: ${{ steps.ref.outputs.image }}
+          SHORT: ${{ steps.ref.outputs.short }}
         run: |
-          # any inspect failure (missing tag, auth) falls through to a build
-          if docker manifest inspect "$TAG" >/dev/null 2>&1; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "$TAG already published, skipping build" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          # skip only if every variant has this commit; any inspect failure (missing tag, auth) falls through to a build
+          for tag in "nightly-$SHORT" "nightly-tensorflow-$SHORT"; do
+            docker manifest inspect "$IMAGE:$tag" >/dev/null 2>&1 || exit 0
+          done
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE:nightly*-$SHORT already published, skipping build" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     needs: resolve
     if: needs.resolve.outputs.skip != 'true'
     strategy:
+      fail-fast: false # a tensorflow failure must not cancel the plain nightly build
       matrix:
+        arch: [amd64, arm64]
+        tag: [nightly, nightly-tensorflow]
         include:
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
+          - tag: nightly
+            file: nightly/Dockerfile.ubuntu26.04-nightly
+          - tag: nightly-tensorflow
+            file: nightly/Dockerfile.ubuntu26.04-nightly-tensorflow
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     permissions:
       contents: read
       packages: write
+    env:
+      # staging tag carries the essentia commit and run id, so merge never mixes in a per-arch image from an
+      # earlier run or from a "re-run all jobs" attempt that resolved a different commit
+      STAGE: ${{ needs.resolve.outputs.image }}:${{ matrix.tag }}-${{ needs.resolve.outputs.short }}-run${{ github.run_id }}-${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker # build straight into the local image store: no extra cache and tarball copy of a multi-GB image
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           # pin the context to the triggering commit so both arches build the same Dockerfile
           context: ${{ github.server_url }}/${{ github.repository }}.git#${{ github.sha }}
-          file: nightly/Dockerfile.ubuntu26.04-nightly
+          file: ${{ matrix.file }}
           # links the ghcr package to this repo so later GITHUB_TOKEN pushes are allowed
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: ESSENTIA_REF=${{ needs.resolve.outputs.ref }}
           platforms: linux/${{ matrix.arch }}
           provenance: false # keep per-arch tags as plain images so the merge step stays simple
           pull: true
-          push: true
-          tags: ${{ needs.resolve.outputs.image }}:nightly-${{ matrix.arch }}
+          load: true # pushed below, only after the smoke test passes
+          tags: ${{ env.STAGE }}
+      - if: matrix.tag == 'nightly-tensorflow'
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors -o msd-musicnn-1.pb https://essentia.upf.edu/models/autotagging/msd/msd-musicnn-1.pb
+          echo "cdea0722bcee7f731286843f2233e3aa69887bb5c3e2dce011eff55f38d04f3e  msd-musicnn-1.pb" | sha256sum -c
+          docker run --rm -v "$PWD:/t" "$STAGE" python3 /t/nightly/test-tensorflow.py /t/msd-musicnn-1.pb
+      - run: docker push "$STAGE"
 
   merge:
     needs: [resolve, build]
+    # runs per variant even if the other variant's build failed; a missing staging image fails only that leg
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [nightly, nightly-tensorflow]
     permissions:
       contents: read
       packages: write
@@ -112,9 +147,34 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - env:
           IMAGE: ${{ needs.resolve.outputs.image }}
-          REF: ${{ needs.resolve.outputs.ref }}
+          SHORT: ${{ needs.resolve.outputs.short }}
+          TAG: ${{ matrix.tag }}
+          RUN: ${{ github.run_id }}
         run: |
           docker buildx imagetools create \
-            -t "$IMAGE:nightly" -t "$IMAGE:nightly-${REF:0:7}" \
-            "$IMAGE:nightly-amd64" "$IMAGE:nightly-arm64"
-          docker buildx imagetools inspect "$IMAGE:nightly"
+            -t "$IMAGE:$TAG" -t "$IMAGE:$TAG-$SHORT" \
+            "$IMAGE:$TAG-$SHORT-run$RUN-amd64" "$IMAGE:$TAG-$SHORT-run$RUN-arm64"
+          docker buildx imagetools inspect "$IMAGE:$TAG"
+
+  # Retention: keep only the current nightly and nightly-tensorflow images (and their nightly*-<sha> tags,
+  # which point at the same images). Everything else goes: older images, untagged leftovers, and staging
+  # images from failed runs. Platform children of a kept image are protected, so live tags never break.
+  cleanup:
+    needs: merge
+    if: ${{ !cancelled() && needs.merge.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write # deleting also needs the repo to hold the Admin role on the package
+    steps:
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          package: essentia
+          exclude-tags: nightly,nightly-tensorflow
+          keep-n-tagged: 0
+          delete-untagged: true
+          # never touch this run's own pushes: the package list can lag behind the merge, and a new index's
+          # platform images (pushed up to a build timeout earlier) would then look like standalone images.
+          # Failed-run leftovers go on a later run.
+          older-than: 1 day
+          validate: true
+          dry-run: ${{ inputs.cleanup_dry_run == true }}

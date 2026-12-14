@@ -1,0 +1,48 @@
+FROM ubuntu:26.04
+
+ENV LANG C.UTF-8
+
+RUN apt-get update \
+    && apt-get -y upgrade \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y \
+       python3-matplotlib python3-numpy python3-pip python3-six python3-yaml \
+       libfftw3-single3 libfftw3-double3 libyaml-0-2 libtag2 libsamplerate0 \
+       libavcodec62 libavformat62 libavutil60 libswresample6 libchromaprint1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Essentia links against the C API inside the TensorFlow wheel, so `import tensorflow` works alongside it.
+ARG TENSORFLOW_VERSION=2.22.0
+RUN pip install --no-cache-dir --break-system-packages --root-user-action=ignore \
+       "tensorflow==${TENSORFLOW_VERSION}"
+
+# Essentia git ref to build. `make nightly-tensorflow` passes master's current SHA so the clone layer is never stale.
+ARG ESSENTIA_REF=master
+
+# essentia's setup_from_python.sh looks for tensorflow_core on any TF >= x.15, so write tensorflow.pc by hand.
+# The wheel exports the C API (TF_NewSession etc.) from libtensorflow_cc.so.2.
+RUN apt-get update \
+    && apt-get install -y build-essential git pkg-config python3-dev python3-setuptools libeigen3-dev \
+    libfftw3-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev \
+    libsamplerate0-dev libtag-dev libyaml-dev libchromaprint-dev \
+    && TF_DIR="$(python3 -c 'import os, tensorflow; print(os.path.dirname(tensorflow.__file__))')" \
+    && mkdir -p /usr/local/lib/pkgconfig \
+    && printf '%s\n' 'Name: tensorflow' 'Description: TensorFlow C API from the Python wheel' \
+       "Version: ${TENSORFLOW_VERSION}" \
+       "Libs: -L${TF_DIR} -Wl,-rpath,${TF_DIR} -l:libtensorflow_cc.so.2 -l:libtensorflow_framework.so.2" \
+       "Cflags: -I${TF_DIR}/include" > /usr/local/lib/pkgconfig/tensorflow.pc \
+    && mkdir /essentia && cd /essentia && git clone https://github.com/MTG/essentia.git \
+    && cd /essentia/essentia && git checkout "${ESSENTIA_REF:?ESSENTIA_REF is empty}" \
+    && python3 waf configure --with-python --with-examples --with-vamp --with-tensorflow \
+    && python3 waf && python3 waf install && ldconfig \
+    &&  apt-get remove -y build-essential git pkg-config libyaml-dev libfftw3-dev libavcodec-dev \
+        libavformat-dev libavutil-dev libswresample-dev python3-dev libsamplerate0-dev \
+        libtag-dev libeigen3-dev libchromaprint-dev \
+    && apt-get autoremove -y \
+    && apt-get clean -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && cd / && rm -rf /essentia/essentia
+
+
+ENV PYTHONPATH /usr/local/lib/python3/dist-packages
+
+WORKDIR /essentia
