@@ -32,9 +32,11 @@ These images are based off the [v2.1_beta5 release]((https://github.com/MTG/esse
 
 ### Tensorflow support
 
-We no longer provide a dedicated docker image with support for tensorflow included. Instead, you should use any
-base docker image with Python available and install our [essentia-tensorflow](https://pypi.org/project/essentia-tensorflow/),
-python wheel, e.g.,
+The `nightly-tensorflow` tag is the nightly image with TensorFlow support, for amd64 and arm64
+([Dockerfile.ubuntu26.04-nightly-tensorflow](https://github.com/MTG/essentia-docker/blob/master/nightly/Dockerfile.ubuntu26.04-nightly-tensorflow)).
+
+Alternatively, use any base docker image with Python available and install our
+[essentia-tensorflow](https://pypi.org/project/essentia-tensorflow/) python wheel (amd64 only), e.g.,
 
     FROM ubuntu:22.10
     RUN pip install --no-cache-dir essentia-tensorflow
